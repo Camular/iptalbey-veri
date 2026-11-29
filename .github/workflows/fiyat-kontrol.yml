@@ -4,8 +4,10 @@ name: Fiyat kontrol
 
 on:
   schedule:
-    # Saat başı (:00) GitHub yoğunluğunda gecikip atlanabiliyor (2026-11-16 hiç çalışmadı).
-    - cron: "23 5 * * *" # 05:23 UTC = 08:23 TR
+    # YEDEK, GEÇ GELİR (F2.42, KR-064): asıl günlük koşuyu kullanıcının bilgisayarındaki yerel görev
+    # `gh workflow run` ile tetikler (KR-023). Bu cron 16.11'de hiç çalışmadı, 17–28.11 arasında
+    # hep 8–11 saat geç geldi (13:25–16:06 UTC). Bilgisayar kapalı kaldığı gün tek Actions koşusu budur.
+    - cron: "23 5 * * *" # 05:23 UTC = 08:23 TR (gerçekte öğleden sonra)
   workflow_dispatch:
     inputs:
       dry_run:

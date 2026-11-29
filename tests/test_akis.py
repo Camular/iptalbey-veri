@@ -148,6 +148,9 @@ def test_unusual_change_is_flagged(tmp_path):
     assert pr["title"].startswith("⚠️ olağandışı")
     assert pr["labels"] == [fk.UNUSUAL_LABEL]
     assert "indirim" in pr["body"]
+    # F2.42: PR uyarısı ve etiket açıklaması koddaki tek sınırdan türer (%200 kalıntısı yok).
+    assert "%60'tan fazla" in pr["body"] and "%200" not in pr["body"]
+    assert fk.UNUSUAL_DESCRIPTION == "Fiyat %60'tan fazla arttı ya da düştü"
 
 
 def test_schema_failure_opens_issue_instead_of_pr(tmp_path):
@@ -305,10 +308,15 @@ def test_weekly_tasks(tmp_path):
     assert "durum/son-calisma.json" in git.main_commits[-1]
 
 
-def test_heartbeat_not_written_on_daily_run(tmp_path):
+def test_heartbeat_written_on_daily_run(tmp_path):
+    # F2.42: sağlık kaydı yalnız pazartesi yazılınca 23.11'den sonra 6 gün "güncellenmiyor"
+    # göründü; son koşunun tarihi her gün yazılmalı (haftalık işler yine yalnız pazartesi).
     root = make_root(tmp_path)
-    run(root, gemini=FakeGemini(default_answers()))
-    assert not (root / "durum" / "son-calisma.json").exists()
+    _, gh, git = run(root, gemini=FakeGemini(default_answers()))
+    heartbeat = json.loads((root / "durum" / "son-calisma.json").read_text(encoding="utf-8"))
+    assert heartbeat["tarih"] == "2026-11-17" and heartbeat["kontrol_edilen_kaynak"] == 3
+    assert "durum/son-calisma.json" in git.main_commits[-1]
+    assert not any(t.startswith("İzlenemiyor") for t, _ in gh.created_issues)
 
 
 class SequenceGemini(FakeGemini):

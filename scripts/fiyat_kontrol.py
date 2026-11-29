@@ -57,9 +57,16 @@ UNUSUAL_LABEL = "olağandışı"
 ASSIGNEE = os.environ.get("FIYAT_ATANAN", "Camular").strip()
 FALSE_POSITIVE_LABEL = "yanlis-tespit"
 FALSE_POSITIVE_DAYS = 30
+# Modelin kendi güven puanı yalnız bilgidir ve yalnız engelleyebilir (KR-064): PR/onay kapısı kodun
+# kontrolleridir (her şüphe `reasons`a yazılır ve puanı 0,5'e indirir). F2.39 birleştirme koşuluna girmez.
 CONFIDENCE_THRESHOLD = 0.8
 HALLUCINATION_CONFIDENCE = 0.5
-UNUSUAL_INCREASE_PCT = 200.0
+# Olağandışı artış sınırı (F2.42, KR-064): katalogdaki 13 bilinen zam %16–%60 (en büyüğü YouTube Lite
+# 49,99 → 79,99, %60,01). Bunu aşan artış ya da her düşüş "olağandışı" etiketi alır ve kendiliğinden
+# birleşmez (KR-056 c, F2.39). KR-056 ve F2.39 metnindeki sayıyla aynı tutulur.
+UNUSUAL_INCREASE_PCT = 60.0
+# Etiket açıklaması ve PR uyarısı bu sayıdan türer (ek "'tan" 60 içindir; sayı değişirse eki de düzelt).
+UNUSUAL_DESCRIPTION = f"Fiyat %{UNUSUAL_INCREASE_PCT:g}'tan fazla arttı ya da düştü"
 ERROR_ISSUE_DAYS = 3
 STALE_PR_DAYS = 2  # açık fiyat PR'ı bu kadar gündür bekliyorsa her gün kontrol edilip hatırlatılır
 MAX_TEXT_CHARS = 30_000
@@ -1501,7 +1508,7 @@ class GitHub:
             "d93f0b",
             "--force",
             "--description",
-            "Fiyat %200'den fazla arttı ya da düştü",
+            UNUSUAL_DESCRIPTION,
         )
         self._gh(
             "label",
@@ -2148,20 +2155,20 @@ class Runner:
             changed_files.append(f"durum/{errors_name}")
         if self._write(durum / hashes_name, hashes):
             changed_files.append(f"durum/{hashes_name}")
-        # Yerel koşunun sağlık kaydı her gün yazılır (bilgisayar kapalı kaldıysa Actions fark eder).
-        if self.weekly or self.is_local:
-            checked = [r for r in self.results if r.status != LOCAL_STATUS]
-            heartbeat = {
-                "tarih": self.today,
-                "kontrol_edilen_kaynak": sum(1 for r in checked if r.status != "okunamadi"),
-                "toplam_kaynak": len(checked),
-                "hata": self.errors,
-                "model": self.gemini.model if self.gemini is not None else None,
-                "yedek_model": self._fallback_name(),
-                "yedek_model_yanit_veren_kaynak": len(self.fallback_sources),
-            }
-            if self._write(durum / heartbeat_name, heartbeat):
-                changed_files.append(f"durum/{heartbeat_name}")
+        # Sağlık kaydı her koşuda yazılır: yerelde bilgisayar kapalı kaldıysa Actions fark eder;
+        # Actions'ta son koşunun tarihi görünür (F2.42: yalnız pazartesi yazılınca bayat sanıldı).
+        checked = [r for r in self.results if r.status != LOCAL_STATUS]
+        heartbeat = {
+            "tarih": self.today,
+            "kontrol_edilen_kaynak": sum(1 for r in checked if r.status != "okunamadi"),
+            "toplam_kaynak": len(checked),
+            "hata": self.errors,
+            "model": self.gemini.model if self.gemini is not None else None,
+            "yedek_model": self._fallback_name(),
+            "yedek_model_yanit_veren_kaynak": len(self.fallback_sources),
+        }
+        if self._write(durum / heartbeat_name, heartbeat):
+            changed_files.append(f"durum/{heartbeat_name}")
         if changed_files:
             label = "fiyat kontrolü (yerel)" if self.is_local else "fiyat kontrolü"
             try:
@@ -2557,7 +2564,7 @@ class Runner:
         if any(c.unusual for c in applied):
             lines += [
                 "",
-                "> ⚠️ **Olağandışı:** fiyat düştü ya da %200'den fazla arttı; "
+                f"> ⚠️ **Olağandışı:** fiyat düştü ya da %{UNUSUAL_INCREASE_PCT:g}'tan fazla arttı; "
                 "birleştirmeden önce mutlaka elle doğrula.",
             ]
         return "\n".join(lines)

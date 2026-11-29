@@ -106,7 +106,18 @@ def test_decide(guven, verified, changed, expected):
 
 @pytest.mark.parametrize(
     "old, new, unusual",
-    [(100, 110, False), (100, 300, False), (100, 300.01, True), (100, 400, True), (100, 99.99, True)],
+    [
+        (100, 110, False),
+        (100, 160, False),
+        (100, 160.01, True),
+        (100, 300, True),
+        (100, 99.99, True),
+        # Katalogdaki bilinen zamlar (F2.42): en büyüğü YouTube Lite %60,01 → işaretlenir,
+        # YouTube Bireysel %50 ve Netflix Temel %36,8 işaretlenmez.
+        (49.99, 79.99, True),
+        (79.99, 119.99, False),
+        (189.99, 259.99, False),
+    ],
 )
 def test_is_unusual(old, new, unusual):
     assert fk.is_unusual(old, new) is unusual
