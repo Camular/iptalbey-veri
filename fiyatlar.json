@@ -1,7 +1,7 @@
 {
  "sema_surumu": 2,
- "surum": 5,
- "guncelleme": "2026-11-27",
+ "surum": 6,
+ "guncelleme": "2026-11-28",
  "servisler": [
   {
    "id": "netflix",
@@ -660,18 +660,18 @@
      "id": "bireysel",
      "ad": "Bireysel",
      "seviye": 1,
-     "fiyat_tl": 74.99,
+     "fiyat_tl": 89.99,
      "periyot": "aylik",
      "ogrenci": false,
-     "onceki_fiyat_tl": null,
-     "gecerlilik": null,
+     "onceki_fiyat_tl": 74.99,
+     "gecerlilik": "2026-11-28",
      "kaynak": "https://www.apple.com/tr/apple-music/",
-     "kontrol_tarihi": "2026-11-15",
+     "kontrol_tarihi": "2026-11-28",
      "dogrulandi": true,
      "kaynak_notu": null,
      "izleme_url": "https://www.apple.com/tr/apple-music/",
-     "degisim_turu": null,
-     "degisim_surumu": null
+     "degisim_turu": "zam",
+     "degisim_surumu": 6
     },
     {
      "id": "ogrenci",
