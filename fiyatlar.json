@@ -585,18 +585,18 @@
      "id": "bireysel",
      "ad": "Premium Bireysel",
      "seviye": 1,
-     "fiyat_tl": 115,
+     "fiyat_tl": 99,
      "periyot": "aylik",
      "ogrenci": false,
-     "onceki_fiyat_tl": 99,
+     "onceki_fiyat_tl": null,
      "gecerlilik": "2026-10-01",
      "kaynak": "https://www.spotify.com/tr/premium/",
      "kontrol_tarihi": "2026-11-15",
      "dogrulandi": true,
      "kaynak_notu": null,
      "izleme_url": "https://www.spotify.com/tr/premium/",
-     "degisim_turu": "zam",
-     "degisim_surumu": 1
+     "degisim_turu": null,
+     "degisim_surumu": null
     },
     {
      "id": "ogrenci",
