@@ -272,11 +272,13 @@ def test_stale_open_pr_gets_one_warning(tmp_path):
     root, gh, git = stale_setup(tmp_path)
     # Sayfa yine 115 TL gösteriyor (PR'da 129 TL var).
     run(root, gemini=FakeGemini(default_answers()), gh=gh, git=git)
-    assert len(gh.comments[9]) == 1
-    assert "sayfa artık 115 TL" in gh.comments[9][0] and "129 TL" in gh.comments[9][0]
+    # F2.39: PR'a ayrıca okuma kaydı yorumu yazılır; burada yalnız bayat uyarısı sayılır.
+    stale = [c for c in gh.comments[9] if "<!-- bayat:" in c]
+    assert len(stale) == 1
+    assert "sayfa artık 115 TL" in stale[0] and "129 TL" in stale[0]
     assert gh.created_prs == [] and gh.edited_prs == []
     run(root, day="2026-11-18", gemini=FakeGemini(default_answers()), gh=gh, git=git)
-    assert len(gh.comments[9]) == 1  # aynı uyarı tekrarlanmaz
+    assert len([c for c in gh.comments[9] if "<!-- bayat:" in c]) == 1  # aynı uyarı tekrarlanmaz
 
 
 def test_matching_open_pr_gets_no_warning(tmp_path):
@@ -288,7 +290,7 @@ def test_matching_open_pr_gets_no_warning(tmp_path):
         ]
     }
     run(root, gemini=FakeGemini(default_answers(**fake)), page_map=pages(b="129"), gh=gh, git=git)
-    assert gh.comments == {}
+    assert not any("<!-- bayat:" in c for cs in gh.comments.values() for c in cs)
 
 
 # --- düşük öncelikli bulgular ---

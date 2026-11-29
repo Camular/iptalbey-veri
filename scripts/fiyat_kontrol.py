@@ -4,7 +4,9 @@
 Her plan / operatör paketi için `izleme_url` sayfasını indirir, fiyat geçen
 metni çıkarır, Gemini'ye sorar; güvenilir bir değişiklik bulursa
 `fiyat/guncelleme` dalında PR hazırlar, emin olamazsa issue açar.
-Hiçbir fiyat insan onayı (PR birleştirme) olmadan `main`'e girmez.
+Hiçbir fiyat PR birleştirilmeden `main`'e girmez. Bot PR'ı yalnız iki farklı
+günün okuması aynı fiyatı verip tüm koşullar tutunca kendisi birleştirir
+(F2.39, KR-056 e: `decide_merge`); aksi hâlde PR açık kalır.
 
 Kullanım:
     python scripts/fiyat_kontrol.py [--dry-run] [--haftalik] [--yerel]
@@ -50,6 +52,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TR_TZ = dt.timezone(dt.timedelta(hours=3))  # Türkiye kalıcı olarak UTC+3
 
 BRANCH = "fiyat/guncelleme"
+BASE_BRANCH = "main"  # PR tabanı; prova koşusu Runner(base_branch=...) ile deneme dalı verir
 ISSUE_LABEL = "fiyat-kontrol"
 UNUSUAL_LABEL = "olağandışı"
 # Bot PR/issue'larını bu kullanıcıya atar → GitHub mobilde "Assigned" bildirimi gelir (K2/K7).
@@ -105,6 +108,16 @@ STATE_FILES = {
     MODE_ACTIONS: ("okuma-hatalari.json", "sayfa-ozetleri.json", "son-calisma.json"),
     MODE_LOCAL: ("yerel-okuma-hatalari.json", "yerel-sayfa-ozetleri.json", "yerel-son-calisma.json"),
 }
+# F2.39 (KR-056 e): kendiliğinden birleştirme kayıtları (birleşen ve elle kontrole kalan PR'lar).
+# İki mod aynı dosyaya yazmaz (yerel ve Actions durum commit'leri çakışmasın).
+MERGE_LOG_FILES = {MODE_ACTIONS: "birlestirmeler.json", MODE_LOCAL: "yerel-birlestirmeler.json"}
+MERGE_LOG_LIMIT = 200  # dosyada tutulan en fazla kayıt (en eskiler düşer)
+MERGE_MIN_DAYS = 2  # her değişen kayıt için okuma yapılmış farklı gün sayısı
+WEEKLY_SUMMARY_DAYS = 7
+# GitHub birleşebilirliği (mergeable) istek üzerine hesaplar; taban her gün durum commit'iyle ilerlediği
+# için ilk sorgu çoğu zaman UNKNOWN döner. Birkaç kez kısa beklenip yeniden sorulur.
+MERGEABLE_RETRIES = 3
+MERGEABLE_WAIT = 5.0  # saniye
 EXIT_NO_KEY = 2
 # PR'sız fiyat dalı bu kadar yeniyse diğer koşunun az önce açtığı dal sayılır, ezilmez.
 FRESH_BRANCH_SECONDS = 600
@@ -641,6 +654,19 @@ class Target:
     plan_name: str = ""  # plan/paket adı ("Premium Lite", "Turkcell One Star")
 
 
+def display_name(service_name: str, plan_name: str) -> str:
+    """Servis + plan adı; servis adının sonu planın başında tekrar ediyorsa bir kez yazılır.
+
+    "Spotify Premium" + "Premium Bireysel" → "Spotify Premium Bireysel" (F2.42 notu).
+    Yalnız görünüm: kayıt anahtarı ve plan sözcük grupları değişmez.
+    """
+    svc, plan = service_name.split(), plan_name.split()
+    for n in range(min(len(svc), len(plan)), 0, -1):
+        if [fold(w) for w in svc[-n:]] == [fold(w) for w in plan[:n]]:
+            return " ".join(svc + plan[n:])
+    return f"{service_name} {plan_name}"
+
+
 def collect_targets(catalog: dict) -> list[Target]:
     targets: list[Target] = []
     for svc in catalog.get("servisler", []):
@@ -651,7 +677,7 @@ def collect_targets(catalog: dict) -> list[Target]:
                     kind="plan",
                     service_id=svc["id"],
                     entry_id=plan["id"],
-                    name=f"{svc['ad']} {plan['ad']}",
+                    name=display_name(svc["ad"], plan["ad"]),
                     group_name=svc["ad"],
                     price=float(plan["fiyat_tl"]),
                     period=plan["periyot"],
@@ -720,9 +746,16 @@ def fmt_pct(value: float) -> str:
     return f"{value:+.1f}".replace(".", ",") + "%"
 
 
+def defuse_comments(text: str) -> str:
+    """Sayfa/model kaynaklı metin HTML yorumu açıp kapatamasın: gizli işaretler (okuma, tespit) taklit edilemez."""
+    while "<!--" in text or "-->" in text:
+        text = text.replace("<!--", "<! --").replace("-->", "-- >")
+    return text
+
+
 def code_span(text: str) -> str:
     """Metni satır içi kod olarak verir (markdown, @bahsetme ve bağlantılar etkisiz)."""
-    text = _SPACES.sub(" ", text).strip()
+    text = defuse_comments(_SPACES.sub(" ", text).strip())
     longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
     fence = "`" * (longest + 1)
     pad = " " if text.startswith("`") or text.endswith("`") else ""
@@ -1376,7 +1409,8 @@ def percent_change(old: float, new: float) -> float:
 
 
 def is_unusual(old: float, new: float) -> bool:
-    return new < old or percent_change(old, new) > UNUSUAL_INCREASE_PCT
+    # Yuvarlama: tam %60 (99 → 158,40) kayan noktada 60.00000000000001 çıkmasın.
+    return new < old or round(percent_change(old, new), 6) > UNUSUAL_INCREASE_PCT
 
 
 @dataclass
@@ -1433,6 +1467,308 @@ def apply_changes(
     if applied:
         catalog["guncelleme"] = today
     return catalog, applied
+
+
+# --------------------------------------------------------------------------
+# Kendiliğinden birleştirme (F2.39, KR-056 e, KR-064)
+# --------------------------------------------------------------------------
+
+MERGE = "birlestir"
+WAIT = "bekle"  # yalnız ikinci gün okuması eksik: issue açılmaz (uzun beklemeyi hatırlatma yakalar)
+HOLD = "elle-kontrol"  # başka bir koşul tutmadı: PR açık kalır, "Elle kontrol" issue'su açılır
+# apply_changes'in yazdığı alanlar; PR dalı tabandan yalnız bunlarda (+ surum, guncelleme) ayrılabilir.
+BOT_PLAN_FIELDS = (
+    "fiyat_tl",
+    "kontrol_tarihi",
+    "dogrulandi",
+    "onceki_fiyat_tl",
+    "degisim_turu",
+    "degisim_surumu",
+    "gecerlilik",
+)
+BOT_PACKAGE_FIELDS = ("fiyat_tl", "kontrol_tarihi", "dogrulandi")
+EXPECTED_PR_FILES = ("fiyatlar.json",)
+# Okuma işareti olan yorumlara yalnız bunlardan gelirse güvenilir (depo herkese açık: herkes yorum yazabilir).
+TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+BOT_LOGINS = frozenset({"github-actions", "github-actions[bot]", "app/github-actions"})
+READING_MARKER_RE = re.compile(
+    r"<!-- okuma: ([a-z0-9/-]+)=([0-9]+(?:\.[0-9]+)?) tarih=(\d{4}-\d{2}-\d{2}) "
+    r"temiz=([01]) plan=([01]) model=(\S+) mod=([a-z]+) -->"
+)
+
+
+@dataclass(frozen=True)
+class Reading:
+    """Açık PR'daki bir kaydın bir koşudaki okuması (PR gövdesi/yorumunda gizli işaretle saklanır).
+
+    `clean`: kodun kontrolleri gerekçesiz geçti (`Finding.reasons` boş) ve modelin güveni
+    CONFIDENCE_THRESHOLD'un altında değil. Güven puanı yalnız engelleyebilir, birleştirmeyi
+    kendi başına sağlamaz (KR-064). `plan_in_quote`: kanıt alıntısında fiyat ₺/TL ile ve
+    planın adı birlikte geçiyor (`quote_names_plan`).
+    """
+
+    key: str
+    price: float
+    date: str
+    clean: bool
+    plan_in_quote: bool
+    model: str
+    mode: str
+
+    def marker(self) -> str:
+        model = re.sub(r"\s|-->|[<>]", "_", self.model or "-") or "-"
+        return (
+            f"<!-- okuma: {self.key}={self.price:.2f} tarih={self.date} temiz={int(self.clean)} "
+            f"plan={int(self.plan_in_quote)} model={model} mod={self.mode} -->"
+        )
+
+    def describe(self) -> str:
+        where = "yerel (TR) koşu" if self.mode == MODE_LOCAL else "GitHub Actions koşusu"
+        checks = "gerekçesiz geçti" if self.clean else "temiz değil (gerekçe ya da düşük güven)"
+        plan = "evet" if self.plan_in_quote else "hayır"
+        return (
+            f"{self.date}, {where}, model `{self.model}`: {fmt_tl(self.price)}; kodun kontrolleri {checks}; "
+            f"alıntıda fiyat ve plan adı: {plan}"
+        )
+
+
+def quote_names_plan(target: Target, price: float, quote: str) -> bool:
+    """Kanıt alıntısının kendisinde fiyat (₺/TL ile) ve planın adı geçiyor mu?
+
+    Sayfa bağlamından yapılan bağlama sayılmaz (F2.42: "sonra ayda ₺115" Bireysel adını içermez).
+    Plan adı yalnız genel sözcüklerden oluşuyorsa ("Aylık") servis adı aranır.
+    """
+    if find_price_match(price, normalize_text(quote)) is None:
+        return False
+    toks = tokens(quote)
+    groups = plan_keyword_groups(target)
+    if groups:
+        return all(group & toks for group in groups)
+    service = tokens(target.group_name) - _GENERIC_WORDS
+    return bool(service & toks)
+
+
+def reading_from_finding(f: Finding, today: str, mode: str) -> Reading:
+    assert f.new_price is not None
+    return Reading(
+        f.target.key,
+        round(float(f.new_price), 2),
+        today,
+        not f.reasons and f.confidence >= CONFIDENCE_THRESHOLD,
+        quote_names_plan(f.target, f.new_price, f.quote),
+        f.model or "bilinmiyor",
+        mode,
+    )
+
+
+def parse_readings(texts: Iterable[str]) -> list[Reading]:
+    out: list[Reading] = []
+    for text in texts:
+        for key, price, date, clean, plan, model, mode in READING_MARKER_RE.findall(text or ""):
+            out.append(Reading(key, round(float(price), 2), date, clean == "1", plan == "1", model, mode))
+    return out
+
+
+def _login(item: dict | None) -> str:
+    return str(((item or {}).get("author") or {}).get("login") or "")
+
+
+def is_bot_pr(pr: dict | None, owner: str = "") -> bool:
+    """PR'ı bot (Actions) ya da depo sahibi (yerel koşu) mı açtı, dalı bu depoda mı?
+
+    Depo herkese açık: herkes çataldan (fork) aynı adlı dalla, hatta bu deponun dalından PR açıp
+    gövdeye sahte okuma işareti yazabilir. Alan eksikse güvenilmez (gh bu alanları her zaman verir).
+    """
+    pr = pr or {}
+    if pr.get("isCrossRepository") is not False:
+        return False
+    head_owner = str((pr.get("headRepositoryOwner") or {}).get("login") or "")
+    if head_owner and owner and head_owner != owner:
+        return False
+    login = _login(pr)
+    return login in BOT_LOGINS or (bool(owner) and login == owner)
+
+
+def pick_bot_pr(prs: Iterable[dict], branch: str, owner: str = "") -> dict | None:
+    """Açık PR'lar içinden botun `branch` dalındaki PR'ı (başkasının aynı adlı dalı yok sayılır)."""
+    return next((p for p in prs if p.get("headRefName") == branch and is_bot_pr(p, owner)), None)
+
+
+def trusted_texts(details: dict, owner: str = "") -> list[str]:
+    """PR gövdesi (yalnız PR botun ya da depo sahibininse) + yalnız bot ya da depo sahibi/üyesinin yorumları."""
+    texts = [str(details.get("body") or "")] if is_bot_pr(details, owner) else []
+    for c in details.get("comments") or []:
+        login = str(((c or {}).get("author") or {}).get("login") or "")
+        if login in BOT_LOGINS or str((c or {}).get("authorAssociation") or "") in TRUSTED_ASSOCIATIONS:
+            texts.append(str(c.get("body") or ""))
+    return texts
+
+
+def diff_paths(a: Any, b: Any, prefix: str = "") -> list[str]:
+    """İki JSON değerinin farklı olduğu yollar (ör. 'servisler/0/planlar/1/ad')."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        out: list[str] = []
+        for k in list(a) + [k for k in b if k not in a]:
+            out += diff_paths(a.get(k), b.get(k), f"{prefix}{k}/") if k in a and k in b else [f"{prefix}{k}"]
+        return out
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        out = []
+        for i, (x, y) in enumerate(zip(a, b)):
+            out += diff_paths(x, y, f"{prefix}{i}/")
+        return out
+    return [] if a == b else [prefix.rstrip("/") or "(kök)"]
+
+
+@dataclass
+class KeyChange:
+    key: str
+    name: str
+    old: float
+    new: float
+    readings: list[Reading]
+
+
+@dataclass
+class MergeDecision:
+    action: str  # MERGE | WAIT | HOLD
+    reasons: list[str]  # HOLD'da engelleyen, WAIT'te beklenen nedenler (kayıt anahtarıyla)
+    changes: list[KeyChange]
+
+
+def decide_merge(
+    base_catalog: dict,
+    branch_catalog: dict,
+    schema: dict,
+    readings: list[Reading],
+    pr: dict,
+    base_branch: str = BASE_BRANCH,
+    owner: str = "",
+) -> MergeDecision:
+    """Açık fiyat PR'ı kendiliğinden birleşebilir mi? (saf fonksiyon; F2.39 koşulları)
+
+    Hepsi ya da hiçbiri: PR'daki HER değişen kayıt için (a) tüm okumalar dal fiyatını verir, hepsi
+    kodun kontrollerinden gerekçesiz geçer ve alıntılarında fiyat + plan adı vardır; (b) bu okumalar
+    en az MERGE_MIN_DAYS farklı günde yapılmıştır; (c) değişiklik düşüş değildir ve
+    UNUSUAL_INCREASE_PCT'yi aşmaz; ayrıca (d) dal kataloğu şemadan geçer; (e) dal tabandan yalnız
+    botun yazdığı alanlarda ayrılır; (f) PR yalnız `fiyatlar.json`'u değiştirir, taslak değildir,
+    tabanı doğrudur ve çakışması yoktur; (g) PR'ı bot ya da depo sahibi bu deponun dalından açmıştır.
+    Geçici eksikler WAIT: (b), taslak, çakışma, GitHub'ın henüz hesaplamadığı birleşebilirlik (elle
+    kontrol kaydı açılmaz, okumalar sürer, 2 günde hatırlatma gelir). Başka her eksik HOLD (kalıcı).
+    """
+    hold: list[str] = []
+    wait: list[str] = []
+
+    if not is_bot_pr(pr, owner):
+        hold.append(
+            "PR'ı bot ya da depo sahibi açmamış ya da dalı başka depoda (çatal): bot bu PR'ı birleştirmez, "
+            "elle bakılmalı."
+        )
+
+    errors = validate_catalog(branch_catalog, schema)
+    if errors:
+        hold.append("Şema doğrulaması geçmedi: " + "; ".join(errors[:3]))
+    files = sorted(str((f or {}).get("path")) for f in pr.get("files") or [])
+    if files != sorted(EXPECTED_PR_FILES):
+        hold.append(f"PR beklenmeyen dosyaları değiştiriyor: {', '.join(files) or 'yok'}")
+    if pr.get("isDraft"):
+        wait.append("PR taslak (draft): biri durdurmuş; taslaktan çıkınca koşullara yeniden bakılır.")
+    if pr.get("baseRefName") != base_branch:
+        hold.append(f"PR'ın tabanı `{pr.get('baseRefName')}`, beklenen `{base_branch}`.")
+    mergeable = str(pr.get("mergeable") or "UNKNOWN")
+    if mergeable == "CONFLICTING":
+        wait.append("PR'da çakışma var (taban dal bu arada değişti); çözülünce yeniden bakılır.")
+    elif mergeable != "MERGEABLE":
+        wait.append("GitHub PR'ın birleşebilirliğini henüz hesaplamadı.")
+    if branch_catalog.get("surum") != base_catalog.get("surum", 0) + 1:
+        hold.append(
+            f"Katalog sürümü beklenen değil (dal {branch_catalog.get('surum')}, taban "
+            f"{base_catalog.get('surum')}; taban + 1 olmalı)."
+        )
+
+    base_targets = {t.key: t for t in collect_targets(base_catalog)}
+    branch_targets = {t.key: t for t in collect_targets(branch_catalog)}
+    changed = [
+        k for k, t in base_targets.items() if k in branch_targets and abs(branch_targets[k].price - t.price) >= 0.005
+    ]
+    expected = copy.deepcopy(base_catalog)
+    expected["surum"], expected["guncelleme"] = branch_catalog.get("surum"), branch_catalog.get("guncelleme")
+    changes: list[KeyChange] = []
+    by_key: dict[str, list[Reading]] = {}
+    for r in readings:
+        by_key.setdefault(r.key, []).append(r)
+    for key in changed:
+        t = base_targets[key]
+        entry = find_entry(branch_catalog, t) or {}
+        target_entry = find_entry(expected, t)
+        fields = BOT_PLAN_FIELDS if t.kind == "plan" else BOT_PACKAGE_FIELDS
+        if target_entry is not None:
+            for name in fields:
+                if name in entry:
+                    target_entry[name] = copy.deepcopy(entry[name])
+                else:
+                    target_entry.pop(name, None)
+        old, new = t.price, branch_targets[key].price
+        name = branch_targets[key].name
+        rs = sorted(by_key.get(key, []), key=lambda r: r.date)
+        changes.append(KeyChange(key, name, old, new, rs))
+        problems: list[str] = []
+        if not t.url:
+            problems.append("kaydın izleme_url'si yok; bot bu kaydı okumaz, değişiklik bottan değil")
+        if not t.verified:
+            problems.append("kayıt tabanda tahmini (`dogrulandi: false`); bot tahmini kaydı kendisi doğrulamaz")
+        if not entry.get("dogrulandi"):
+            problems.append("kayıt dalda doğrulanmış değil")
+        if t.kind == "plan":
+            prev = entry.get("onceki_fiyat_tl")
+            if prev is None or abs(float(prev) - old) >= 0.005:
+                problems.append(f"önceki fiyat ({prev}) tabandaki fiyatla ({fmt_tl(old)}) aynı değil")
+            if entry.get("degisim_turu") != ("zam" if new > old else "indirim"):
+                problems.append(f"değişim türü `{entry.get('degisim_turu')}` fiyatlarla uyuşmuyor")
+            if entry.get("degisim_surumu") != branch_catalog.get("surum"):
+                problems.append("değişim sürümü katalog sürümüyle aynı değil")
+        if new < old:
+            problems.append(f"fiyat düştü ({fmt_tl(old)} → {fmt_tl(new)}); düşüş her zaman elle kontrol edilir")
+        elif is_unusual(old, new):
+            problems.append(
+                f"artış {fmt_pct(percent_change(old, new))} (%{UNUSUAL_INCREASE_PCT:g} sınırını aşıyor); elle kontrol"
+            )
+        other = [r for r in rs if abs(r.price - new) >= 0.005]
+        if other:
+            problems.append(
+                "okumalar farklı fiyat veriyor: "
+                + ", ".join(f"{fmt_tl(r.price)} ({r.date})" for r in other)
+                + f"; dalda {fmt_tl(new)}"
+            )
+        dirty = [r.date for r in rs if not r.clean]
+        if dirty:
+            problems.append(
+                f"okuma temiz değil: kodun kontrolleri gerekçe yazdı ya da modelin güveni eşiğin altında "
+                f"({', '.join(dirty)})"
+            )
+        nameless = [r.date for r in rs if not r.plan_in_quote]
+        if nameless:
+            problems.append(f"kanıt alıntısında fiyat ve plan adı birlikte geçmiyor ({', '.join(nameless)})")
+        hold += [f"`{key}` ({name}): {p}" for p in problems]
+        days = sorted({r.date for r in rs})
+        if len(days) < MERGE_MIN_DAYS:
+            wait.append(
+                f"`{key}` ({name}): {MERGE_MIN_DAYS} farklı günde okuma gerekiyor, "
+                f"şu an {len(days)} gün ({', '.join(days) or 'okuma yok'})"
+            )
+    if not changed:
+        hold.append("PR hiçbir fiyatı değiştirmiyor.")
+    unexpected = diff_paths(expected, branch_catalog)
+    if unexpected:
+        hold.append(
+            "PR dalında botun yazmadığı değişiklik var (ya da taban dal bu arada değişti): "
+            + ", ".join(unexpected[:5])
+            + (f" … (+{len(unexpected) - 5})" if len(unexpected) > 5 else "")
+        )
+    if hold:
+        return MergeDecision(HOLD, hold, changes)
+    if wait:
+        return MergeDecision(WAIT, wait, changes)
+    return MergeDecision(MERGE, [], changes)
 
 
 # --------------------------------------------------------------------------
@@ -1561,12 +1897,21 @@ class GitHub:
             "--limit",
             "100",
             "--json",
-            "number,title,body,headRefName,createdAt,url",
+            "number,title,body,headRefName,createdAt,url,isCrossRepository,author,headRepositoryOwner",
         )
         return json.loads(out or "[]")
 
+    def repo_owner(self) -> str:
+        """Deponun sahibi (yerel koşunun PR'larını açan hesap); bir kez sorulur."""
+        if self.dry_run:
+            return ""
+        if not getattr(self, "_owner", ""):
+            self._owner = self._gh("repo", "view", "--json", "owner", "--jq", ".owner.login").strip()
+        return self._owner
+
     def find_open_pr(self, branch: str) -> dict | None:
-        return next((p for p in self.open_prs() if p.get("headRefName") == branch), None)
+        """Botun `branch` dalındaki açık PR'ı; çataldan ya da başkasının açtığı aynı adlı PR sayılmaz."""
+        return pick_bot_pr(self.open_prs(), branch, self.repo_owner())
 
     def pr_comments(self, number: int) -> list[str]:
         if self.dry_run:
@@ -1601,17 +1946,57 @@ class GitHub:
             items += json.loads(out or "[]")
         return items
 
-    def create_pr(self, branch: str, title: str, body: str, labels: list[str]) -> None:
+    def create_pr(self, branch: str, title: str, body: str, labels: list[str], base: str = BASE_BRANCH) -> None:
+        """PR'ı açar. Atama yapılmaz (F2.39): PR'ı kullanıcı değil bot/Claude birleştirir (KR-056) ve
+        her günün okuma yorumu atanan kişiye bildirim olurdu; kullanıcıya haftalık tek özet gider."""
         if self.dry_run:
             self.log(f"[dry-run] PR açılırdı: {title}")
             return
         self.ensure_labels()
-        args = ["pr", "create", "--base", "main", "--head", branch, "--title", title, "--body-file", "-"]
+        args = ["pr", "create", "--base", base, "--head", branch, "--title", title, "--body-file", "-"]
         for label in labels:
             args += ["--label", label]
-        if ASSIGNEE:
-            args += ["--assignee", ASSIGNEE]
         self._gh(*args, body=body)
+
+    def pr_details(self, number: int) -> dict:
+        """Birleştirme kararı için PR'ın gövdesi, yorumları (yazarıyla), dosyaları ve durumu."""
+        if self.dry_run:
+            return {}
+        out = self._gh(
+            "pr",
+            "view",
+            str(number),
+            "--json",
+            "number,body,comments,files,mergeable,isDraft,baseRefName,headRefName,headRefOid,labels,"
+            "isCrossRepository,author,headRepositoryOwner",
+        )
+        return json.loads(out or "{}")
+
+    def merge_pr(self, number: int, sha: str, title: str, branch: str) -> None:
+        """PR'ı yalnız değerlendirilen uç (`sha`) hâlâ dalın ucuysa squash ile birleştirir, dalı siler.
+
+        GitHub REST API: uç değiştiyse 409, birleşemiyorsa 405 döner (birleştirme olmaz).
+        `gh pr merge` yerine API: yerel çalışma kopyasında dal değiştirmez/çekmez.
+        """
+        if self.dry_run:
+            self.log(f"[dry-run] PR #{number} birleştirilirdi")
+            return
+        self._gh(
+            "api",
+            "--method",
+            "PUT",
+            f"repos/{{owner}}/{{repo}}/pulls/{number}/merge",
+            "-f",
+            "merge_method=squash",
+            "-f",
+            f"sha={sha}",
+            "-f",
+            f"commit_title={title}",
+        )
+        try:
+            self._gh("api", "--method", "DELETE", f"repos/{{owner}}/{{repo}}/git/refs/heads/{branch}")
+        except RuntimeError as exc:  # birleşme oldu; dal silinemezse bir sonraki PR dalı yeniden kurar
+            self.log(f"Birleşen PR'ın dalı silinemedi ({branch}): {exc}")
 
     def edit_pr(self, number: int, title: str, body: str, labels: list[str]) -> None:
         if self.dry_run:
@@ -1698,11 +2083,12 @@ class Git:
         files: dict[str, str],
         message: str,
         expected_sha: str = "",
+        base: str = BASE_BRANCH,
     ) -> None:
         """Dalı kurar, dosyaları yazar ve "lease" ile push eder.
 
         `expected_sha`: durumun okunduğu andaki uzak dal ucu ('' = dal yoktu).
-        Açık PR varsa bu uca eklenir; yoksa main'den yeni dal kurulur. Uzak dal o
+        Açık PR varsa bu uca eklenir; yoksa `base`'den (normalde main) yeni dal kurulur. Uzak dal o
         andan beri değiştiyse (aynı gün çalışan diğer koşu yazdıysa) push
         reddedilir ve `PushRejected` fırlatılır; çağıran durumu yeniden okur.
         """
@@ -1711,8 +2097,8 @@ class Git:
             return
         if from_existing and not expected_sha:
             raise PushRejected(f"{branch} uzakta yok")
-        self._git("fetch", "origin", "main")
-        self._git("checkout", "-B", branch, expected_sha if from_existing else "origin/main")
+        self._git("fetch", "origin", base)
+        self._git("checkout", "-B", branch, expected_sha if from_existing else f"origin/{base}")
         try:
             for rel, content in files.items():
                 (self.root / rel).write_text(content, encoding="utf-8", newline="\n")
@@ -1800,6 +2186,14 @@ class IssueTracker:
                 return
             existing["body"] = body
             self.updated.append(title)
+
+    def is_open(self, title: str) -> bool:
+        """Bu başlıkta açık issue var mı? (liste okunamazsa False)"""
+        try:
+            return title in self._issues()
+        except Exception as exc:
+            self._error("issue listesi okunamadı", exc)
+            return False
 
     def matching(self, pattern: re.Pattern) -> list[str]:
         """Açık issue başlıklarından desene uyanlar (liste okunamazsa boş)."""
@@ -1896,7 +2290,24 @@ class SourceResult:
 
 
 REMINDER_RE = re.compile(r"^Hatırlatma: fiyat PR'ı #(\d+) ")
+HOLD_TITLE = "Elle kontrol: fiyat PR'ı #{number} kendiliğinden birleşmedi"
+HOLD_RE = re.compile(r"^Elle kontrol: fiyat PR'ı #(\d+) kendiliğinden birleşmedi$")
+WEEKLY_TITLE = "Haftalık fiyat özeti {year}-H{week:02d}"
+WEEKLY_RE = re.compile(r"^Haftalık fiyat özeti \d{4}-H\d{2}$")
 LOCAL_STALE_TITLE = "Otomasyon: yerel fiyat kontrolü çalışmıyor"
+
+
+PR_INTRO = (
+    "Bu PR günlük fiyat kontrolü botu tarafından hazırlandı. Bot bu PR'ı **yalnız şu koşullarda kendisi "
+    "birleştirir** (F2.39, KR-056 e): her değişen kayıt en az iki **farklı günde** aynı fiyatla okunur, her "
+    "okumada kodun kontrolleri gerekçesiz geçer, kanıt alıntısında fiyat ile plan adı birlikte geçer, "
+    f"değişiklik düşüş değildir ve %{UNUSUAL_INCREASE_PCT:g}'ı aşmaz, şema geçer ve PR dalında botun "
+    "yazmadığı bir değişiklik yoktur. İkinci gün okuması eksikse bekler; başka bir koşul tutmazsa PR açık "
+    "kalır ve \"Elle kontrol\" issue'su açılır. Okumalar aşağıda ve PR yorumlarında. Birleşince uygulamalar "
+    "yeni fiyatı alır.\n\n"
+    "Not: `gecerlilik` tespit tarihi olarak yazıldı. Bir şeyi düzeltmek ya da durdurmak için PR'ı taslağa "
+    "(draft) çevir: taslak PR kendiliğinden birleşmez.\n\n"
+)
 
 
 class Runner:
@@ -1918,9 +2329,15 @@ class Runner:
         mode: str = MODE_ACTIONS,
         local_urls: Iterable[str] = (),
         sleep: Callable[[float], None] = time.sleep,
+        branch: str = BRANCH,
+        base_branch: str = BASE_BRANCH,
+        reading_day: dt.date | None = None,
     ) -> None:
         if mode not in STATE_FILES:
             raise ValueError(f"bilinmeyen mod: {mode}")
+        # PR dalı ve tabanı; prova koşusu deneme dalları verir, böylece main'e hiçbir şey birleşemez.
+        self.branch = branch
+        self.base_branch = base_branch
         self.sleep = sleep
         self.mode = mode
         self.local_urls = frozenset(local_urls)
@@ -1936,6 +2353,9 @@ class Runner:
         self.git = git
         self.log = log
         self.now = now or dt.datetime.now(dt.timezone.utc)
+        # Okumanın günü gerçek saatten (TR) gelir, `--tarih`ten değil: aynı gün iki koşu iki gün sayılmasın.
+        # `reading_day` yalnız testler/prova içindir; komut satırında karşılığı yoktur.
+        self.reading_date = (reading_day or self.now.astimezone(TR_TZ).date()).isoformat()
         self.failures: list[str] = []
         self.issues = IssueTracker(gh, on_error=self._fail)
         self.results: list[SourceResult] = []
@@ -1946,6 +2366,8 @@ class Runner:
         self.errors = 0
         self.suppressed_log: list[str] = []
         self._suppressed: set[tuple[str, float]] | None = None
+        self.merge_note = ""
+        self.merge_log_entries: list[dict] = []  # bu koşunun birleştirme/elle kontrol kayıtları
 
     def _fail(self, what: str, exc: Exception) -> None:
         """GitHub/git işlemi başarısız: kaydet, devam et; çıkış kodu sonda 1 olur."""
@@ -2136,6 +2558,11 @@ class Runner:
                     self._warn_stale_pr(open_pr, branch_catalog, catalog)
                 except Exception as exc:
                     self._fail("açık PR'a uyarı yazılamadı", exc)
+            if pr_state_known:
+                try:
+                    self._auto_merge(catalog, schema)
+                except Exception as exc:
+                    self._fail("fiyat PR'ının kendiliğinden birleştirmesi değerlendirilemedi", exc)
 
         self._gemini_issues(groups)
         if not self.is_local:  # açık fiyat PR'ı hatırlatması her gün (yalnız Actions)
@@ -2169,6 +2596,12 @@ class Runner:
         }
         if self._write(durum / heartbeat_name, heartbeat):
             changed_files.append(f"durum/{heartbeat_name}")
+        if self.merge_log_entries:
+            log_name = MERGE_LOG_FILES[self.mode]
+            log = load_json(durum / log_name, {"kayitlar": []})
+            entries = (list(log.get("kayitlar") or []) + self.merge_log_entries)[-MERGE_LOG_LIMIT:]
+            if self._write(durum / log_name, {"kayitlar": entries}):
+                changed_files.append(f"durum/{log_name}")
         if changed_files:
             label = "fiyat kontrolü (yerel)" if self.is_local else "fiyat kontrolü"
             try:
@@ -2231,8 +2664,19 @@ class Runner:
                     title,
                     f"PR #{number} artık açık değil (birleşti ya da kapandı). Bot bu hatırlatmayı kapattı.",
                 )
+        for title in self.issues.matching(HOLD_RE):
+            m = HOLD_RE.match(title)
+            assert m is not None
+            if int(m.group(1)) not in open_numbers:
+                self.issues.close(
+                    title,
+                    f"PR #{m.group(1)} artık açık değil (birleşti ya da kapandı). Bot bu kaydı kapattı.",
+                )
+        owner = self.gh.repo_owner()
         for pr in prs:
             if not str(pr.get("headRefName", "")).startswith("fiyat/") or int(pr["number"]) in reminded:
+                continue
+            if not is_bot_pr(pr, owner):  # çataldan ya da başkasının açtığı PR botun işi değil
                 continue
             created = dt.datetime.fromisoformat(str(pr["createdAt"]).replace("Z", "+00:00"))
             age = (self.now - created).days
@@ -2240,9 +2684,12 @@ class Runner:
                 self.issues.open(
                     f"Hatırlatma: fiyat PR'ı #{pr['number']} {STALE_PR_DAYS} günden uzun süredir açık",
                     self._issue_body(
-                        f"#{pr['number']} ({pr.get('title', '')}) {age} gündür onay bekliyor.",
+                        f"#{pr['number']} ({pr.get('title', '')}) {age} gündür açık ve kendiliğinden birleşmedi.",
                         f"- {pr.get('url', '')}",
-                        "Onaylanmayan PR hiçbir şeyi yayınlamaz; kontrol edip birleştir ya da kapat.",
+                        "Bot fiyat PR'ını yalnız her değişen kayıt iki farklı günde aynı fiyatla, temiz ve "
+                        "plan adlı alıntıyla okunduysa kendisi birleştirir (F2.39). Çoğunlukla ikinci gün "
+                        "okuması eksiktir (sayfa okunamadı ya da koşu olmadı) ya da PR taslak/çakışmalı; "
+                        "PR'daki okuma kayıtlarına bak. Birleşmeyen PR hiçbir şeyi yayınlamaz.",
                         "PR birleşince ya da kapanınca bot bu hatırlatmayı kendisi kapatır.",
                     ),
                 )
@@ -2415,13 +2862,171 @@ class Runner:
             )
         return []
 
+    def _auto_merge(self, local_base: dict, schema: dict) -> None:
+        """Açık fiyat PR'ı varsa bu koşunun okumalarını kaydeder ve birleştirme kararını uygular (F2.39)."""
+        open_pr = self.gh.find_open_pr(self.branch)
+        if open_pr is None:
+            return
+        number = int(open_pr["number"])
+        sha = self.git.remote_branch_sha(self.branch)
+        details = self.gh.pr_details(number)
+        for _ in range(MERGEABLE_RETRIES):
+            if not details or str(details.get("mergeable") or "UNKNOWN") != "UNKNOWN":
+                break
+            self.sleep(MERGEABLE_WAIT)
+            details = self.gh.pr_details(number)
+        if not details:
+            return
+        raw = self.git.read_branch_file(self.branch, "fiyatlar.json", sha or None)
+        if not raw:
+            return
+        branch_catalog = json.loads(raw)
+        # Taban her zaman uzaktan tazelenir: main bu arada ilerlediyse fark (e) koşulunda yakalanır.
+        base_raw = self.git.read_branch_file(self.base_branch, "fiyatlar.json")
+        base_catalog = json.loads(base_raw) if base_raw else local_base
+        owner = self.gh.repo_owner()
+        readings = parse_readings(trusted_texts(details, owner))
+        new = self._new_readings(base_catalog, branch_catalog, readings)
+        if new:
+            # Elle kontrole kalmış PR'da okumalar kararı değiştirmez (kalıcı); her gün yorum yazılmaz.
+            if not self.issues.is_open(HOLD_TITLE.format(number=number)):
+                self._comment_readings(number, new)
+            readings += [r for r, _ in new]
+        decision = decide_merge(base_catalog, branch_catalog, schema, readings, details, self.base_branch, owner)
+        if decision.action == MERGE and (not sha or details.get("headRefOid") != sha):
+            decision = MergeDecision(WAIT, ["PR dalı değerlendirme sırasında değişti."], decision.changes)
+        if decision.action == MERGE:
+            self._merge(number, sha, decision)
+        elif decision.action == WAIT:
+            self.merge_note = f"PR #{number} bekliyor: " + " ".join(decision.reasons)
+        else:
+            self._hold(number, decision)
+
+    def _new_readings(
+        self, base_catalog: dict, branch_catalog: dict, existing: list[Reading]
+    ) -> list[tuple[Reading, Finding]]:
+        """Bu koşunun PR'daki (dalda fiyatı değişen) kayıtlar için okumaları; aynısı kayıtlıysa atlanır."""
+        base = {t.key: t.price for t in collect_targets(base_catalog)}
+        branch = {t.key: t.price for t in collect_targets(branch_catalog)}
+        changed = {k for k, p in branch.items() if k in base and abs(p - base[k]) >= 0.005}
+        seen = {(r.key, r.date, r.mode, r.price) for r in existing}
+        out: list[tuple[Reading, Finding]] = []
+        for res in self.results:
+            for f in res.findings:
+                if f.new_price is None or f.target.key not in changed:
+                    continue
+                r = reading_from_finding(f, self.reading_date, self.mode)
+                if (r.key, r.date, r.mode, r.price) not in seen:
+                    seen.add((r.key, r.date, r.mode, r.price))
+                    out.append((r, f))
+        return out
+
+    def _comment_readings(self, number: int, new: list[tuple[Reading, Finding]]) -> None:
+        """Okumaları PR'a tek yorumla yazar (koşu başına en çok bir yorum; KR-056 d: kim, hangi kaynak)."""
+        source = "yerel (TR) koşu" if self.is_local else "GitHub Actions koşusu"
+        lines = [f"**Okuma kaydı — {self.reading_date}** ({source})", ""]
+        for r, f in new:
+            lines.append(
+                f"- **{f.target.name}** (`{r.key}`): {r.describe()} — kanıt: {code_span(f.quote)} — "
+                f"[kaynak]({f.url}) {r.marker()}"
+            )
+            if f.reasons:
+                lines.append(f"  - Kodun gerekçesi: {code_span(' '.join(f.reasons))}")
+        lines += ["", f"_Otomatik: fiyat kontrol botu, {self.today}_"]
+        self.gh.comment_pr(number, "\n".join(lines))
+
+    def _log_entry(self, number: int, decision: MergeDecision, verdict: str) -> dict:
+        return {
+            "tarih": self.today,
+            "pr": number,
+            "karar": verdict,
+            "mod": self.mode,
+            "degisiklikler": [
+                {
+                    "kayit": c.key,
+                    "ad": c.name,
+                    "eski": json_price(c.old),
+                    "yeni": json_price(c.new),
+                    "okumalar": [{"tarih": r.date, "model": r.model, "mod": r.mode} for r in c.readings],
+                }
+                for c in decision.changes
+            ],
+            "nedenler": decision.reasons[:20],
+        }
+
+    def _merge(self, number: int, sha: str, decision: MergeDecision) -> None:
+        names = ", ".join(c.name for c in decision.changes)
+        if self.dry_run:
+            self.log(f"[dry-run] PR #{number} kendiliğinden birleştirilirdi: {names}")
+            self.merge_note = f"[dry-run] PR #{number} birleştirilirdi ({names})."
+            return
+        try:
+            self.gh.merge_pr(number, sha, f"Fiyat güncellemesi: {names} (bot, F2.39)", self.branch)
+        except Exception as exc:
+            try:
+                still_open = self.gh.find_open_pr(self.branch) is not None
+            except Exception:
+                still_open = True
+            if still_open:
+                raise
+            self.log(f"PR #{number} birleştirilemedi ama artık açık değil (diğer koşu birleştirmiş olabilir): {exc}")
+            self.merge_note = f"PR #{number} bu koşuda birleştirilmedi; artık açık değil."
+            return
+        self.merge_log_entries.append(self._log_entry(number, decision, "birlesti"))
+        self.merge_note = f"PR #{number} kendiliğinden birleştirildi ({names})."
+        lines = [
+            f"✅ **Bot bu PR'ı birleştirdi ({self.today}).** Koşulların hepsi tuttu (F2.39, KR-056 e):",
+            "",
+            f"- Her değişen kayıt en az {MERGE_MIN_DAYS} farklı günde aynı fiyatla okundu; her okumada kodun "
+            "kontrolleri gerekçesiz geçti ve kanıt alıntısında fiyat ile plan adı birlikte geçti "
+            "(modelin güven puanı yalnız engelleyebilir: eşiğin altındaki okuma sayılmaz, KR-064).",
+            f"- Değişiklik düşüş değil ve %{UNUSUAL_INCREASE_PCT:g}'ı aşmıyor; şema geçti; PR dalı tabandan "
+            "yalnız botun yazdığı alanlarda ayrılıyor.",
+            "",
+        ]
+        for c in decision.changes:
+            lines.append(f"- **{c.name}** (`{c.key}`): {fmt_tl(c.old)} → {fmt_tl(c.new)} ({fmt_pct(percent_change(c.old, c.new))})")
+            lines += [f"  - {r.describe()}" for r in c.readings]
+        lines += ["", f"_Otomatik: fiyat kontrol botu, {self.today}; kayıt: `durum/{MERGE_LOG_FILES[self.mode]}`_"]
+        try:
+            self.gh.comment_pr(number, "\n".join(lines))
+        except Exception as exc:
+            self._fail(f"birleşen PR #{number}'a özet yazılamadı", exc)
+
+    def _hold(self, number: int, decision: MergeDecision) -> None:
+        title = HOLD_TITLE.format(number=number)
+        self.merge_note = f"PR #{number} elle kontrol bekliyor: " + " ".join(decision.reasons[:3])
+        body = self._issue_body(
+            f"Fiyat PR'ı #{number} kendiliğinden birleşmedi; PR açık kalıyor, hiçbir fiyat yayınlanmadı.",
+            "",
+            "**Engelleyen nedenler:**",
+            *[f"- {r}" for r in decision.reasons[:30]],
+            "",
+            "**PR'daki değişiklikler ve okumalar:**",
+            *[
+                line
+                for c in decision.changes
+                for line in [f"- {c.name} (`{c.key}`): {fmt_tl(c.old)} → {fmt_tl(c.new)}"]
+                + [f"  - {r.describe()}" for r in c.readings]
+            ],
+            "",
+            "Ne yapılır: resmi sayfadan fiyatı elle doğrula (ikinci bağımsız okuma, KR-056); doğruysa PR'ı "
+            "birleştir, yanlışsa `yanlis-tespit` etiketiyle kapat. PR kapanınca bot bu kaydı kendisi kapatır.",
+            "",
+            "Bu kaydı yalnız kalıcı nedenler açar; geçici olanlar (PR taslak, çakışma, GitHub'ın henüz "
+            "hesaplamadığı birleşebilirlik, ikinci gün okumasının eksikliği) bekleme sayılır. Kayıt açıkken "
+            "bu PR'a günlük okuma kaydı yazılmaz: neden giderilse de bot bu PR'ı kendisi birleştirmez.",
+        )
+        if self.issues.open(title, body):
+            self.merge_log_entries.append(self._log_entry(number, decision, HOLD))
+
     def _pr_state(self) -> tuple[dict | None, str, dict | None]:
         """(açık PR, uzak dal ucu, PR dalındaki katalog) — her denemede tazelenir."""
-        open_pr = self.gh.find_open_pr(BRANCH)
-        sha = self.git.remote_branch_sha(BRANCH)
+        open_pr = self.gh.find_open_pr(self.branch)
+        sha = self.git.remote_branch_sha(self.branch)
         branch_catalog: dict | None = None
         if open_pr is not None:
-            raw = self.git.read_branch_file(BRANCH, "fiyatlar.json", sha or None)
+            raw = self.git.read_branch_file(self.branch, "fiyatlar.json", sha or None)
             branch_catalog = json.loads(raw) if raw else None
         return open_pr, sha, branch_catalog
 
@@ -2439,10 +3044,10 @@ class Runner:
             if open_pr is not None or not sha or not self.git.branch_is_fresh_unmerged(sha):
                 return open_pr, sha, branch_catalog, False
             if wait < FRESH_BRANCH_RETRIES:
-                self.log(f"{BRANCH} dalı yeni ama PR'ı yok; {FRESH_BRANCH_WAIT:.0f} sn bekleniyor")
+                self.log(f"{self.branch} dalı yeni ama PR'ı yok; {FRESH_BRANCH_WAIT:.0f} sn bekleniyor")
                 self.sleep(FRESH_BRANCH_WAIT)
-        raw = self.git.read_branch_file(BRANCH, "fiyatlar.json", sha)
-        self.log(f"{BRANCH} dalında PR yok; dalın üzerine eklenip PR açılacak")
+        raw = self.git.read_branch_file(self.branch, "fiyatlar.json", sha)
+        self.log(f"{self.branch} dalında PR yok; dalın üzerine eklenip PR açılacak")
         return None, sha, (json.loads(raw) if raw else None), True
 
     def _prepare_pr(
@@ -2487,16 +3092,17 @@ class Runner:
             names = ", ".join(c.finding.target.name for c in applied)
             try:
                 self.git.publish_branch(
-                    BRANCH,
+                    self.branch,
                     open_pr is not None or adopt,
                     {"fiyatlar.json": dump_json(catalog)},
                     f"Fiyat güncellemesi: {names}",
                     branch_sha,
+                    base=self.base_branch,
                 )
             except PushRejected:
                 if attempt:
                     raise
-                self.log(f"{BRANCH} dalı bu arada değişti; PR yeniden okunup bir kez daha deneniyor")
+                self.log(f"{self.branch} dalı bu arada değişti; PR yeniden okunup bir kez daha deneniyor")
                 continue
             break
 
@@ -2507,19 +3113,14 @@ class Runner:
             title = f"Fiyat güncellemesi (katalog sürümü {catalog['surum']})"
             if unusual:
                 title = "⚠️ olağandışı — " + title
-            body = (
-                "Bu PR günlük fiyat kontrolü botu tarafından hazırlandı. **Birleştirmeden önce** "
-                "kaynak linklerinden fiyatları kontrol et; birleştirince uygulamalar yeni fiyatı alır.\n\n"
-                "Not: `gecerlilik` tespit tarihi olarak yazıldı; kaynakta yürürlük tarihi varsa "
-                "birleştirmeden önce düzelt.\n\n" + section
-            )
+            body = PR_INTRO + section
             try:
-                self.gh.create_pr(BRANCH, title, body, labels)
+                self.gh.create_pr(self.branch, title, body, labels, base=self.base_branch)
                 self.pr_note = f"Yeni PR: {title}"
                 return
             except Exception:
                 # Diğer koşu PR'ı az önce açmış olabilir: açıksa ona ekle, değilse hatayı yükselt.
-                open_pr = self.gh.find_open_pr(BRANCH)
+                open_pr = self.gh.find_open_pr(self.branch)
                 if open_pr is None:
                     raise
         title = open_pr.get("title") or f"Fiyat güncellemesi (katalog sürümü {catalog['surum']})"
@@ -2557,15 +3158,17 @@ class Runner:
         lines.append("")
         for c in applied:
             f = c.finding
+            r = reading_from_finding(f, self.reading_date, self.mode)
             lines.append(
                 f"- **{f.target.name}** — kanıt: {code_span(f.quote)} — [kaynak]({f.url}) — "
-                f"güven {f.confidence:.2f} {detection_marker(f.target.key, c.new_price)}"
+                f"güven {f.confidence:.2f} (yalnız bilgi) {detection_marker(f.target.key, c.new_price)}"
             )
+            lines.append(f"  - 1. okuma: {r.describe()} {r.marker()}")
         if any(c.unusual for c in applied):
             lines += [
                 "",
                 f"> ⚠️ **Olağandışı:** fiyat düştü ya da %{UNUSUAL_INCREASE_PCT:g}'tan fazla arttı; "
-                "birleştirmeden önce mutlaka elle doğrula.",
+                "bot bu PR'ı kendiliğinden birleştirmez, elle doğrulanmalı.",
             ]
         return "\n".join(lines)
 
@@ -2601,7 +3204,7 @@ class Runner:
             return
         self.gh.comment_pr(
             number,
-            "⚠️ **Bu PR'daki fiyat sayfadaki güncel fiyatla uyuşmuyor; birleştirmeden kontrol et.**\n\n"
+            "⚠️ **Bu PR'daki fiyat sayfadaki güncel fiyatla uyuşmuyor; bot bu PR'ı kendiliğinden birleştirmez, elle kontrol et.**\n\n"
             + "\n".join(new)
             + f"\n\n_Otomatik: fiyat kontrol botu, {self.today}_",
         )
@@ -2646,6 +3249,54 @@ class Runner:
                 f"Kırık iptal rehberi linki: {service}",
                 self._issue_body("`iptal-rehberleri.json` içindeki şu kaynak linkleri açılmıyor:", *lines),
             )
+        self._weekly_summary()
+
+    def _weekly_summary(self) -> None:
+        """Kullanıcıya haftada tek özet (F2.39): son 7 günün birleştirmeleri ve elle kontrole kalanlar.
+
+        Her hafta tek issue (`Haftalık fiyat özeti YYYY-Hnn`, atanır → tek bildirim); önceki haftanınki kapanır.
+        Kaynak: `durum/` birleştirme kayıtları (iki mod) + bu koşunun kayıtları.
+        """
+        today = dt.date.fromisoformat(self.today)
+        year, week, _ = today.isocalendar()
+        title = WEEKLY_TITLE.format(year=year, week=week)
+        since = (today - dt.timedelta(days=WEEKLY_SUMMARY_DAYS)).isoformat()
+        entries: list[dict] = []
+        for name in MERGE_LOG_FILES.values():
+            entries += list((load_json(self.root / "durum" / name, {"kayitlar": []}) or {}).get("kayitlar") or [])
+        entries += self.merge_log_entries
+        recent = sorted((e for e in entries if str(e.get("tarih", "")) > since), key=lambda e: e.get("tarih", ""))
+        merged = [e for e in recent if e.get("karar") == "birlesti"]
+        held = [e for e in recent if e.get("karar") == HOLD]
+
+        def changes(e: dict) -> str:
+            return "; ".join(
+                f"{c.get('ad') or c.get('kayit')} {fmt_tl(c['eski'])} → {fmt_tl(c['yeni'])} "
+                f"(okumalar: {', '.join(o.get('tarih', '?') for o in c.get('okumalar') or [])})"
+                for c in e.get("degisiklikler") or []
+            )
+
+        lines = [f"Son {WEEKLY_SUMMARY_DAYS} gün ({since} sonrası), fiyat botu:", ""]
+        if merged:
+            lines.append(f"**Birleştirilen fiyat PR'ları ({len(merged)}):**")
+            lines += [f"- {e['tarih']} #{e['pr']}: {changes(e)}" for e in merged]
+        else:
+            lines.append("Bu hafta birleştirme yok.")
+        if held:
+            lines += ["", f"**Elle kontrole kalanlar ({len(held)}):** (PR açık; planlama oturumu bakar)"]
+            for e in held:
+                lines.append(f"- {e['tarih']} #{e['pr']}: {changes(e)}")
+                lines += [f"  - {r}" for r in (e.get("nedenler") or [])[:5]]
+        lines += [
+            "",
+            "Kural (F2.39): bot fiyat PR'ını yalnız her değişen kayıt iki farklı günde aynı fiyatla, kodun "
+            f"kontrollerinden gerekçesiz ve plan adlı alıntıyla okunduysa, değişiklik düşüş değilse ve "
+            f"%{UNUSUAL_INCREASE_PCT:g}'ı aşmıyorsa kendisi birleştirir. Senin bir şey yapman gerekmez.",
+        ]
+        for old in self.issues.matching(WEEKLY_RE):
+            if old != title:
+                self.issues.close(old, f"Yeni haftanın özeti açıldı: {title}.")
+        self.issues.open(title, self._issue_body(*lines))
 
 
     def _check_local_heartbeat(self, errors_state: dict, local_in_catalog: bool) -> None:
@@ -2718,6 +3369,7 @@ class Runner:
                 for r in self.results
             ],
             "pr": self.pr_note,
+            "birlestirme": self.merge_note,
             "basarisiz_islemler": self.failures,
             "bastirilan_tespitler": self.suppressed_log,
             "acilan_issue": self.issues.created,
@@ -2737,6 +3389,7 @@ def render_summary(summary: dict) -> str:
         f"(yanıt verdiği kaynak: {len(summary.get('yedek_model_kaynaklari') or [])})",
         f"- Hata sayısı: {summary['hata']}",
         f"- PR: {summary['pr'] or 'yok'}",
+        "- Kendiliğinden birleştirme: " + (summary.get("birlestirme") or "açık fiyat PR'ı yok"),
         f"- Açılan issue: {len(summary['acilan_issue'])}, güncellenen: {len(summary['guncellenen_issue'])}, "
         f"zaten açık: {len(summary['zaten_acik_issue'])}, "
         f"kapatılan: {len(summary.get('kapatilan_issue') or [])}",

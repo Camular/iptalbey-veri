@@ -45,7 +45,9 @@ def test_confident_change_opens_pr_with_evidence(tmp_path):
     root = make_root(tmp_path)
     gemini = FakeGemini(default_answers(**spotify_hike()))
     _, gh, git = run(root, gemini=gemini, page_map=pages(b="129"))
-    assert len(gh.created_prs) == 1 and gh.created_issues == []
+    # F2.39: alıntıda plan adı yok ("sonra ayda ₺129") → PR açılır ama kendiliğinden birleşmez, elle kontrol.
+    assert len(gh.created_prs) == 1
+    assert [t for t, _ in gh.created_issues] == ["Elle kontrol: fiyat PR'ı #51 kendiliğinden birleşmedi"]
     pr = gh.created_prs[0]
     assert pr["branch"] == "fiyat/guncelleme"
     assert "katalog sürümü 2" in pr["title"] and "olağandışı" not in pr["title"]

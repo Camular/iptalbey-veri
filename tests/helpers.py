@@ -169,6 +169,11 @@ class FakeGitHub:
         self.closed_issues: list[tuple[int, str]] = []
         self.created_prs: list[dict] = []
         self.edited_prs: list[dict] = []
+        self.merged: list[dict] = []  # F2.39: merge_pr çağrıları
+        self.foreign_comments: dict[int, list[dict]] = {}  # yetkisiz kişilerin yorumları
+        self.details: dict[int, dict] = {}  # pr_details alan geçersiz kılmaları (files, mergeable…)
+        self.git = None  # run() bağlar; pr_details headRefOid'i git.sha'dan alır
+        self.on_merge = None  # merge_pr sırasında çağrılır (yarış taklidi)
 
     def open_issues(self):
         return copy.deepcopy(self.issues)
@@ -202,19 +207,78 @@ class FakeGitHub:
     def edit_issue(self, number, body):
         self.edited_issues.append((number, body))
 
+    def repo_owner(self):
+        return "Camular"
+
+    @staticmethod
+    def _with_author(pr):
+        # Alanı verilmemiş test PR'ı botun kendi PR'ıdır (gerçek gh bu alanları her zaman döndürür).
+        pr = copy.deepcopy(pr)
+        pr.setdefault("isCrossRepository", False)
+        pr.setdefault("author", {"login": "app/github-actions"})
+        return pr
+
     def open_prs(self):
-        return copy.deepcopy(self.prs)
+        return [self._with_author(p) for p in self.prs]
 
     def find_open_pr(self, branch):
         self._maybe_fail("find_open_pr")
-        return next((p for p in self.prs if p.get("headRefName") == branch), None)
+        return fk.pick_bot_pr(self.open_prs(), branch, self.repo_owner())
 
-    def create_pr(self, branch, title, body, labels):
+    def create_pr(self, branch, title, body, labels, base="main"):
         self._maybe_fail("create_pr")
-        self.created_prs.append({"branch": branch, "title": title, "body": body, "labels": labels})
+        self.created_prs.append({"branch": branch, "title": title, "body": body, "labels": labels, "base": base})
+        # Açılan PR listede görünür (F2.39 değerlendirmesi onu okur); tarih ileride: hatırlatma tetiklenmez.
+        self.prs.append(
+            {
+                "number": 50 + len(self.created_prs),
+                "title": title,
+                "body": body,
+                "headRefName": branch,
+                "baseRefName": base,
+                "createdAt": "2999-01-01T00:00:00Z",
+                "url": f"https://github.com/x/pull/{50 + len(self.created_prs)}",
+            }
+        )
 
     def edit_pr(self, number, title, body, labels):
         self.edited_prs.append({"number": number, "title": title, "body": body, "labels": labels})
+        for pr in self.prs:
+            if pr.get("number") == number:
+                pr["title"], pr["body"] = title, body
+
+    def pr_details(self, number):
+        self._maybe_fail("pr_details")
+        pr = next((self._with_author(p) for p in self.prs if p.get("number") == number), None)
+        if pr is None:
+            return {}
+        own = [
+            {"body": b, "author": {"login": "github-actions"}, "authorAssociation": "NONE"}
+            for b in self.comments.get(number, [])
+        ]
+        data = {
+            "number": number,
+            "body": pr.get("body", ""),
+            "comments": own + list(self.foreign_comments.get(number, [])),
+            "files": [{"path": "fiyatlar.json"}],
+            "mergeable": "MERGEABLE",
+            "isDraft": False,
+            "baseRefName": pr.get("baseRefName", "main"),
+            "headRefName": pr.get("headRefName"),
+            "headRefOid": pr.get("headRefOid") or (self.git.sha if self.git is not None else None),
+            "labels": [],
+            "isCrossRepository": pr["isCrossRepository"],
+            "author": pr["author"],
+        }
+        data.update(self.details.get(number, {}))
+        return data
+
+    def merge_pr(self, number, sha, title, branch):
+        if self.on_merge:
+            self.on_merge(self)
+        self._maybe_fail("merge_pr")
+        self.merged.append({"number": number, "sha": sha, "title": title, "branch": branch})
+        self.prs = [p for p in self.prs if p.get("number") != number]
 
 
 class FakeGit:
@@ -223,6 +287,7 @@ class FakeGit:
 
     def __init__(self, branch_files: dict[str, str] | None = None, reject_pushes: int = 0, on_reject=None):
         self.branch_files = branch_files or {}
+        self.other_branches: dict[str, dict[str, str]] = {}  # ör. taban dal ("main") dosyaları
         self.sha = "sha-1" if self.branch_files else ""
         self.fresh = False  # PR'sız dal taze mi (diğer koşu az önce push etti)
         self.fresh_checks: list[str] = []
@@ -240,15 +305,20 @@ class FakeGit:
         return self.fresh
 
     def read_branch_file(self, branch, path, sha=None):
+        if branch in self.other_branches:
+            return self.other_branches[branch].get(path)
+        if branch == "main":
+            return None  # taban okunamazsa Runner yerel kataloğu kullanır
         return self.branch_files.get(path)
 
-    def publish_branch(self, branch, from_existing, files, message, expected_sha=""):
+    def publish_branch(self, branch, from_existing, files, message, expected_sha="", base="main"):
         item = {
             "branch": branch,
             "from_existing": from_existing,
             "files": files,
             "message": message,
             "expected_sha": expected_sha,
+            "base": base,
         }
         if self.reject_pushes:
             self.reject_pushes -= 1
@@ -257,6 +327,8 @@ class FakeGit:
                 self.on_reject(self)
             raise fk.PushRejected("uzak dal değişti")
         self.published.append(item)
+        self.branch_files = dict(files)  # dal artık yeni içerikte, uç değişti
+        self.sha = f"sha-{len(self.published) + 1}"
 
     def commit_main(self, paths, message):
         self.main_commits.append(list(paths))
@@ -278,10 +350,15 @@ def run(
     mode=fk.MODE_ACTIONS,
     local_urls=(),
     sleep=None,
+    branch=fk.BRANCH,
+    base_branch="main",
+    reading_day="gun",
 ):
     page_map = pages() if page_map is None else page_map
     gh = gh or FakeGitHub()
     git = git or FakeGit()
+    if isinstance(gh, FakeGitHub) and gh.git is None:
+        gh.git = git
     runner = fk.Runner(
         root,
         dt.date.fromisoformat(day),
@@ -298,6 +375,10 @@ def run(
         mode=mode,
         local_urls=local_urls,
         sleep=sleep or (lambda s: None),
+        branch=branch,
+        base_branch=base_branch,
+        # Testlerde okuma günü varsayılan olarak `day`; None verilirse saatten (now) alınır.
+        reading_day=dt.date.fromisoformat(day) if reading_day == "gun" else reading_day,
     )
     summary = runner.execute()
     return summary, gh, git

@@ -380,7 +380,7 @@ def test_create_pr_race_falls_back_to_editing_open_pr(tmp_path):
     root = make_root(tmp_path)
 
     class RacyGitHub(FakeGitHub):
-        def create_pr(self, branch, title, body, labels):
+        def create_pr(self, branch, title, body, labels, base="main"):
             self.prs.append(
                 {
                     "number": 13,

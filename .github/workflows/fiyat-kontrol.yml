@@ -1,5 +1,6 @@
 # Günlük fiyat kontrolü — ayrıntı: scripts/fiyat_kontrol.py
-# Fiyat değişikliği yalnızca PR olarak hazırlanır; birleştirmeden yayınlanmaz.
+# Fiyat değişikliği yalnızca PR olarak hazırlanır; birleştirmeden yayınlanmaz. Bot PR'ı yalnız
+# F2.39 koşullarında (iki farklı günün aynı okuması vb.) kendisi birleştirir (pull-requests: write).
 name: Fiyat kontrol
 
 on:
