@@ -1,7 +1,7 @@
 {
  "sema_surumu": 2,
- "surum": 5,
- "guncelleme": "2026-11-27",
+ "surum": 6,
+ "guncelleme": "2026-11-29",
  "servisler": [
   {
    "id": "netflix",
@@ -585,18 +585,18 @@
      "id": "bireysel",
      "ad": "Premium Bireysel",
      "seviye": 1,
-     "fiyat_tl": 99,
+     "fiyat_tl": 115,
      "periyot": "aylik",
      "ogrenci": false,
-     "onceki_fiyat_tl": null,
-     "gecerlilik": "2026-10-01",
+     "onceki_fiyat_tl": 99,
+     "gecerlilik": "2026-11-29",
      "kaynak": "https://www.spotify.com/tr/premium/",
-     "kontrol_tarihi": "2026-11-15",
+     "kontrol_tarihi": "2026-11-29",
      "dogrulandi": true,
      "kaynak_notu": null,
      "izleme_url": "https://www.spotify.com/tr/premium/",
-     "degisim_turu": null,
-     "degisim_surumu": null
+     "degisim_turu": "zam",
+     "degisim_surumu": 6
     },
     {
      "id": "ogrenci",
