@@ -5,13 +5,13 @@
    "ardisik": 1,
    "ilk_hata": "2026-12-02",
    "son_hata": "2026-12-02",
-   "neden": "Aynı kanıt alıntısı başka bir planda farklı fiyatla kullanıldı."
+   "neden": "Kanıt alıntısı sayfa metninde birebir bulunamadı. Kanıt alıntısı birden çok plana uyuyor: disney-plus/reklamli-yillik."
   },
   "disney-plus/reklamli-yillik": {
    "ardisik": 1,
    "ilk_hata": "2026-12-02",
    "son_hata": "2026-12-02",
-   "neden": "Aynı kanıt alıntısı başka bir planda farklı fiyatla kullanıldı."
+   "neden": "Kanıt alıntısı sayfa metninde birebir bulunamadı. Kanıt alıntısı birden çok plana uyuyor: disney-plus/reklamsiz-yillik."
   }
  }
 }
