@@ -2,16 +2,28 @@
  "kaynaklar": {},
  "planlar": {
   "disney-plus/reklamli": {
-   "ardisik": 2,
+   "ardisik": 3,
    "ilk_hata": "2026-12-05",
-   "son_hata": "2026-12-06",
+   "son_hata": "2026-12-07",
    "neden": "Aynı kanıt alıntısı başka bir planda farklı fiyatla kullanıldı."
   },
   "disney-plus/reklamli-yillik": {
-   "ardisik": 2,
+   "ardisik": 3,
    "ilk_hata": "2026-12-05",
-   "son_hata": "2026-12-06",
+   "son_hata": "2026-12-07",
    "neden": "Aynı kanıt alıntısı başka bir planda farklı fiyatla kullanıldı."
+  },
+  "hbo-max/standart-yillik": {
+   "ardisik": 1,
+   "ilk_hata": "2026-12-07",
+   "son_hata": "2026-12-07",
+   "neden": "Modelin 'degisti' yanıtı fiyatlarla tutarsız."
+  },
+  "hbo-max/ozel-yillik": {
+   "ardisik": 1,
+   "ilk_hata": "2026-12-07",
+   "son_hata": "2026-12-07",
+   "neden": "Modelin 'degisti' yanıtı fiyatlarla tutarsız."
   }
  }
 }
