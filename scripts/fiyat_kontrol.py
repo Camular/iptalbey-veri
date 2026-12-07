@@ -1313,6 +1313,46 @@ def confirm_unchanged(finding: Finding, group: list[Finding], page_text: str, pa
     return "ad sayfada geçiyor, fiyat bu sayfadaki kayıtlar arasında tek ve sayfada çelişkisiz periyotla duruyor"
 
 
+_OWN_PERIOD_STOP_RE = re.compile(r",|\bveya\b|\bya da\b|\bor\b|\(|\)")
+
+
+def own_period(price: float, quote: str) -> str | None:
+    """Fiyatın hemen ardında yazan tek periyot ("249,90 TL/ay" → "aylik"), yoksa None.
+
+    Bakılan yer fiyattan sonraki metindir; bir sonraki fiyata, yan cümle ayracına ya da
+    "veya / ya da / virgül / parantez"e kadar. Tam olarak bir periyot bulunmalı.
+    """
+    norm = normalize_text(quote)
+    m = find_price_match(price, norm)
+    if m is None:
+        return None
+    after = fold(norm[m.end() :])
+    cut = len(after)
+    for rx in (_CLAUSE_SEP_RE, _OWN_PERIOD_STOP_RE):
+        hit = rx.search(after)
+        if hit:
+            cut = min(cut, hit.start())
+    nxt = PRICE_RE.search(norm, m.end())
+    if nxt:
+        cut = min(cut, nxt.start() - m.end())
+    periods = period_set(after[:cut])
+    return next(iter(periods)) if len(periods) == 1 else None
+
+
+def _periods_split_quote(same: list[Finding]) -> bool:
+    """Aynı alıntıyı paylaşan bulgular aynı planın farklı periyotları mı?
+
+    Disney+ "Reklamlı (249,90 TL/ay veya 2.499,00 TL/yıl)": aylık ve yıllık kayıt aynı
+    alıntıyı haklı olarak kullanır. Ancak her bulgunun fiyatının hemen ardında kendi
+    kaydının periyodu yazıyorsa ve periyotlar birbirinden farklıysa doğrudur; ad
+    bağlama ve diğer denetimler ayrıca uygulanır.
+    """
+    periods = [own_period(f.new_price or 0.0, f.quote) for f in same]
+    if any(p is None or p != f.target.period for p, f in zip(periods, same)):
+        return False
+    return len(set(periods)) == len(same)
+
+
 def bind_findings(findings: list[Finding], page_text: str) -> None:
     """Alıntıyı plana bağlar (aynı sayfadaki planların birbirine karışmasına karşı).
 
@@ -1320,7 +1360,10 @@ def bind_findings(findings: list[Finding], page_text: str) -> None:
     kendi ad sözcükleri geçiyorsa bağlı sayılır. Alıntı birden çok kayda
     uyuyorsa, diğer kayıtların her biri kendi fiyatını başka bir alıntıyla
     tek başına kanıtlamış olmalıdır. Aynı alıntı farklı fiyatlarla birden çok
-    kayıtta kullanılırsa hepsi şüphelidir.
+    kayıtta kullanılırsa hepsi şüphelidir; tek istisna, her fiyatın hemen ardında
+    kendi kaydının periyodu yazılı ve periyotların hepsi farklıysa
+    (`_periods_split_quote`, ör. "249,90 TL/ay veya 2.499,00 TL/yıl"). Belirsiz
+    yazımda (`own_period` None) istisna uygulanmaz: hata hep şüphe yönündedir.
 
     İstisna yalnız DEĞİŞMEMİŞ fiyat içindir: bağlanamayan bulgu `confirm_unchanged`
     koşullarını sağlıyorsa şüpheli sayılmaz (tablo ve kart düzenli sayfalar).
@@ -1379,7 +1422,7 @@ def bind_findings(findings: list[Finding], page_text: str) -> None:
     for f in priced:
         seen.setdefault(match_key(f.quote), []).append(f)
     for same in seen.values():
-        if len({round(f.new_price or 0.0, 2) for f in same}) > 1:
+        if len({round(f.new_price or 0.0, 2) for f in same}) > 1 and not _periods_split_quote(same):
             for f in same:
                 f.confidence = min(f.confidence, HALLUCINATION_CONFIDENCE)
                 f.reasons.append("Aynı kanıt alıntısı başka bir planda farklı fiyatla kullanıldı.")
