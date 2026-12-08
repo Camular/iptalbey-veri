@@ -1,7 +1,7 @@
 {
  "sema_surumu": 2,
- "surum": 5,
- "guncelleme": "2026-11-27",
+ "surum": 6,
+ "guncelleme": "2026-12-08",
  "servisler": [
   {
    "id": "netflix",
@@ -145,18 +145,18 @@
      "id": "aylik",
      "ad": "Aylık üyelik",
      "seviye": 1,
-     "fiyat_tl": 69.9,
+     "fiyat_tl": 99.9,
      "periyot": "aylik",
      "ogrenci": false,
-     "onceki_fiyat_tl": 49.9,
-     "gecerlilik": "2025-10-14",
+     "onceki_fiyat_tl": 69.9,
+     "gecerlilik": "2026-12-08",
      "kaynak": "https://www.dunya.com/sektorler/bilim-ve-teknoloji/amazon-prime-videoda-yeni-donem-turkiyede-reklamsiz-paket-ucreti-aciklandi-haberi-824987",
-     "kontrol_tarihi": "2026-11-15",
+     "kontrol_tarihi": "2026-12-08",
      "dogrulandi": true,
      "kaynak_notu": "amazon.com.tr okunamadı (503); Dünya, Medyascope, Teknoblog, Webrazzi aynı fiyatı veriyor. 17.06.2026'dan beri Prime Video reklamlı; reklamsız için aylık +59,90 TL ek.",
      "izleme_url": "https://www.amazon.com.tr/gp/help/customer/display.html?nodeId=G34EUPKVMYFW8N2U",
      "degisim_turu": "zam",
-     "degisim_surumu": 1
+     "degisim_surumu": 6
     }
    ]
   },
