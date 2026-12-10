@@ -1,0 +1,133 @@
+{
+ "kayitlar": [
+  {
+   "tarih": "2026-12-10",
+   "pr": 23,
+   "karar": "elle-kontrol",
+   "mod": "actions",
+   "degisiklikler": [
+    {
+     "kayit": "amazon-prime/aylik",
+     "ad": "Amazon Prime Aylık üyelik",
+     "eski": 69.9,
+     "yeni": 99.9,
+     "okumalar": [
+      {
+       "tarih": "2026-12-08",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "yerel"
+      }
+     ]
+    },
+    {
+     "kayit": "hbo-max/standart",
+     "ad": "HBO Max Standart (aylık)",
+     "eski": 229.9,
+     "yeni": 259.9,
+     "okumalar": [
+      {
+       "tarih": "2026-12-08",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      },
+      {
+       "tarih": "2026-12-09",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      },
+      {
+       "tarih": "2026-12-10",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      }
+     ]
+    },
+    {
+     "kayit": "hbo-max/ozel",
+     "ad": "HBO Max Özel (aylık)",
+     "eski": 299.9,
+     "yeni": 349.9,
+     "okumalar": [
+      {
+       "tarih": "2026-12-08",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      },
+      {
+       "tarih": "2026-12-09",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      },
+      {
+       "tarih": "2026-12-10",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      }
+     ]
+    },
+    {
+     "kayit": "hbo-max/standart-yillik",
+     "ad": "HBO Max Standart (yıllık)",
+     "eski": 2299,
+     "yeni": 2590.8,
+     "okumalar": [
+      {
+       "tarih": "2026-12-08",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      },
+      {
+       "tarih": "2026-12-09",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      },
+      {
+       "tarih": "2026-12-10",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      }
+     ]
+    },
+    {
+     "kayit": "hbo-max/ozel-yillik",
+     "ad": "HBO Max Özel (yıllık)",
+     "eski": 2999,
+     "yeni": 3502.8,
+     "okumalar": [
+      {
+       "tarih": "2026-12-08",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      },
+      {
+       "tarih": "2026-12-09",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      },
+      {
+       "tarih": "2026-12-10",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      }
+     ]
+    },
+    {
+     "kayit": "paket/turkcell-one-ekstra",
+     "ad": "Turkcell One Ekstra",
+     "eski": 650,
+     "yeni": 850,
+     "okumalar": [
+      {
+       "tarih": "2026-12-10",
+       "model": "gemini-3.5-flash-lite",
+       "mod": "actions"
+      }
+     ]
+    }
+   ],
+   "nedenler": [
+    "`paket/turkcell-one-ekstra` (Turkcell One Ekstra): kanıt alıntısında fiyat ve plan adı birlikte geçmiyor (2026-12-10)"
+   ]
+  }
+ ]
+}
