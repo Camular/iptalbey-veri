@@ -1,7 +1,7 @@
 {
  "sema_surumu": 2,
  "surum": 6,
- "guncelleme": "2026-12-08",
+ "guncelleme": "2026-12-10",
  "servisler": [
   {
    "id": "netflix",
@@ -1888,7 +1888,7 @@
    "id": "turkcell-one-ekstra",
    "operator": "Turkcell",
    "ad": "Turkcell One Ekstra",
-   "fiyat_tl": 650,
+   "fiyat_tl": 850,
    "periyot": "aylik",
    "icerir": [
     {
@@ -1913,7 +1913,7 @@
     }
    ],
    "kaynak": "https://www.turkcell.com.tr/paket-ve-tarifeler/turkcell-one/turkcell-one-ekstra",
-   "kontrol_tarihi": "2026-11-23",
+   "kontrol_tarihi": "2026-12-10",
    "dogrulandi": true,
    "izleme_url": "https://www.turkcell.com.tr/paket-ve-tarifeler/turkcell-one/turkcell-one-ekstra",
    "kaynak_notu": "12 ay taahhütlü (taahhütsüz 900 TL). Yeni abone alımı 21.09.2026'da kapandı; mevcut aboneler için tutuluyor. 2026-11-23: fiyat ve içerik resmi sayfada aynı. TV+ içinde HBO Max Standart (sayfanın SSS'si: 'HBO Max platformunda standard plana erişim')."
