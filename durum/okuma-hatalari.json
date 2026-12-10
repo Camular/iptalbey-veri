@@ -1,5 +1,12 @@
 {
- "kaynaklar": {},
+ "kaynaklar": {
+  "https://www.turkcell.com.tr/paket-ve-tarifeler/turkcell-one-diger-paketler/turkcell-one-mega": {
+   "ardisik": 1,
+   "ilk_hata": "2026-12-10",
+   "son_hata": "2026-12-10",
+   "neden": "bağlantı hatası (ReadTimeout)"
+  }
+ },
  "planlar": {
   "paket/turkcell-one-premium": {
    "ardisik": 1,
@@ -8,6 +15,12 @@
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-elite": {
+   "ardisik": 1,
+   "ilk_hata": "2026-12-10",
+   "son_hata": "2026-12-10",
+   "neden": "Sayfada bu planın fiyatı bulunamadı."
+  },
+  "paket/turkcell-one-ekstra": {
    "ardisik": 1,
    "ilk_hata": "2026-12-10",
    "son_hata": "2026-12-10",

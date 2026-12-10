@@ -1,8 +1,8 @@
 {
  "tarih": "2026-12-10",
- "kontrol_edilen_kaynak": 16,
+ "kontrol_edilen_kaynak": 15,
  "toplam_kaynak": 16,
- "hata": 0,
+ "hata": 1,
  "model": "gemini-3.5-flash-lite",
  "yedek_model": "gemini-3.8-flash",
  "yedek_model_yanit_veren_kaynak": 0
