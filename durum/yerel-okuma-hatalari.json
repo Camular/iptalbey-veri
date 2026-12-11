@@ -1,11 +1,18 @@
 {
  "kaynaklar": {
   "https://www.amazon.com.tr/gp/help/customer/display.html?nodeId=G34EUPKVMYFW8N2U": {
-   "ardisik": 2,
+   "ardisik": 3,
    "ilk_hata": "2026-12-09",
-   "son_hata": "2026-12-10",
+   "son_hata": "2026-12-11",
    "neden": "HTTP 403"
   }
  },
- "planlar": {}
+ "planlar": {
+  "youtube-premium/lite": {
+   "ardisik": 1,
+   "ilk_hata": "2026-12-11",
+   "son_hata": "2026-12-11",
+   "neden": "Sayfada bu planın fiyatı bulunamadı."
+  }
+ }
 }
