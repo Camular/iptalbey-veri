@@ -2,15 +2,15 @@
  "kaynaklar": {},
  "planlar": {
   "paket/turkcell-one-premium": {
-   "ardisik": 2,
+   "ardisik": 3,
    "ilk_hata": "2026-12-10",
-   "son_hata": "2026-12-11",
+   "son_hata": "2026-12-12",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-elite": {
-   "ardisik": 2,
+   "ardisik": 3,
    "ilk_hata": "2026-12-10",
-   "son_hata": "2026-12-11",
+   "son_hata": "2026-12-12",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   }
  }
