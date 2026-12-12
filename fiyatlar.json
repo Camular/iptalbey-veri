@@ -1,7 +1,7 @@
 {
  "sema_surumu": 2,
  "surum": 6,
- "guncelleme": "2026-12-10",
+ "guncelleme": "2026-12-12",
  "servisler": [
   {
    "id": "netflix",
@@ -1764,7 +1764,7 @@
    "id": "turkcell-one-star",
    "operator": "Turkcell",
    "ad": "Turkcell One Star",
-   "fiyat_tl": 500,
+   "fiyat_tl": 690,
    "periyot": "aylik",
    "icerir": [
     {
@@ -1785,7 +1785,7 @@
     }
    ],
    "kaynak": "https://www.turkcell.com.tr/paket-ve-tarifeler/turkcell-one/turkcell-one-star",
-   "kontrol_tarihi": "2026-11-23",
+   "kontrol_tarihi": "2026-12-12",
    "dogrulandi": true,
    "izleme_url": "https://www.turkcell.com.tr/paket-ve-tarifeler/turkcell-one/turkcell-one-star",
    "kaynak_notu": "12 ay taahhütlü fiyat. 2026-11-23 resmi sayfa: taahhütlü kutuda 'Paket ücreti 500TL’dir. Üyelikte TV+, Amazon Prime, Netflix Premium, YouTube Premium(Bireysel)…'; taahhütsüz (750 TL) kutuda Netflix Basic. Fiyat 500 TL taahhütlü olduğu için Netflix Premium alındı (önceki kayıt Temel'di; SSS hâlâ Basic diyor). TV+ içinde HBO Max Standart (sayfanın SSS'si: 'HBO Max platformunda standard plana erişim')."
