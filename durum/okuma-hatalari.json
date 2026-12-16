@@ -1,23 +1,16 @@
 {
- "kaynaklar": {
-  "https://www.spotify.com/tr/premium/": {
-   "ardisik": 1,
-   "ilk_hata": "2026-12-15",
-   "son_hata": "2026-12-15",
-   "neden": "sayfada TL fiyatı yok (bölge/dil yönlendirmesi olabilir)"
-  }
- },
+ "kaynaklar": {},
  "planlar": {
   "paket/turkcell-one-premium": {
-   "ardisik": 6,
+   "ardisik": 7,
    "ilk_hata": "2026-12-10",
-   "son_hata": "2026-12-15",
+   "son_hata": "2026-12-16",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-elite": {
-   "ardisik": 6,
+   "ardisik": 7,
    "ilk_hata": "2026-12-10",
-   "son_hata": "2026-12-15",
+   "son_hata": "2026-12-16",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   }
  }
