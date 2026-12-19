@@ -2,34 +2,28 @@
  "kaynaklar": {},
  "planlar": {
   "paket/turkcell-one-premium": {
-   "ardisik": 9,
+   "ardisik": 10,
    "ilk_hata": "2026-12-10",
-   "son_hata": "2026-12-18",
+   "son_hata": "2026-12-19",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-elite": {
-   "ardisik": 9,
+   "ardisik": 10,
    "ilk_hata": "2026-12-10",
-   "son_hata": "2026-12-18",
+   "son_hata": "2026-12-19",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-maksi": {
-   "ardisik": 1,
+   "ardisik": 2,
    "ilk_hata": "2026-12-18",
-   "son_hata": "2026-12-18",
+   "son_hata": "2026-12-19",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-ultra": {
-   "ardisik": 1,
+   "ardisik": 2,
    "ilk_hata": "2026-12-18",
-   "son_hata": "2026-12-18",
+   "son_hata": "2026-12-19",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
-  },
-  "paket/turkcell-one-ekstra": {
-   "ardisik": 1,
-   "ilk_hata": "2026-12-18",
-   "son_hata": "2026-12-18",
-   "neden": "Bulunan fiyat kanıt alıntısında ₺/TL ile birlikte geçmiyor."
   }
  }
 }
