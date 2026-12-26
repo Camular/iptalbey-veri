@@ -2,27 +2,27 @@
  "kaynaklar": {},
  "planlar": {
   "paket/turkcell-one-premium": {
-   "ardisik": 16,
+   "ardisik": 17,
    "ilk_hata": "2026-12-10",
-   "son_hata": "2026-12-25",
+   "son_hata": "2026-12-26",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-elite": {
-   "ardisik": 16,
+   "ardisik": 17,
    "ilk_hata": "2026-12-10",
-   "son_hata": "2026-12-25",
+   "son_hata": "2026-12-26",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-maksi": {
-   "ardisik": 8,
+   "ardisik": 9,
    "ilk_hata": "2026-12-18",
-   "son_hata": "2026-12-25",
+   "son_hata": "2026-12-26",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-ultra": {
-   "ardisik": 8,
+   "ardisik": 9,
    "ilk_hata": "2026-12-18",
-   "son_hata": "2026-12-25",
+   "son_hata": "2026-12-26",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-star": {
@@ -30,6 +30,12 @@
    "ilk_hata": "2026-12-25",
    "son_hata": "2026-12-25",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
+  },
+  "disney-plus/reklamli": {
+   "ardisik": 1,
+   "ilk_hata": "2026-12-26",
+   "son_hata": "2026-12-26",
+   "neden": "Kanıt alıntısı sayfa metninde birebir bulunamadı."
   }
  }
 }
