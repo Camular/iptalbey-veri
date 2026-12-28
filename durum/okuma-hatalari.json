@@ -2,27 +2,27 @@
  "kaynaklar": {},
  "planlar": {
   "paket/turkcell-one-premium": {
-   "ardisik": 18,
+   "ardisik": 19,
    "ilk_hata": "2026-12-10",
-   "son_hata": "2026-12-27",
+   "son_hata": "2026-12-28",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-elite": {
-   "ardisik": 18,
+   "ardisik": 19,
    "ilk_hata": "2026-12-10",
-   "son_hata": "2026-12-27",
+   "son_hata": "2026-12-28",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-maksi": {
-   "ardisik": 10,
+   "ardisik": 11,
    "ilk_hata": "2026-12-18",
-   "son_hata": "2026-12-27",
+   "son_hata": "2026-12-28",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-ultra": {
-   "ardisik": 10,
+   "ardisik": 11,
    "ilk_hata": "2026-12-18",
-   "son_hata": "2026-12-27",
+   "son_hata": "2026-12-28",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-star": {
