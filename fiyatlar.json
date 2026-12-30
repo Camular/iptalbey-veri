@@ -1,7 +1,7 @@
 {
  "sema_surumu": 2,
  "surum": 6,
- "guncelleme": "2026-12-12",
+ "guncelleme": "2026-12-30",
  "servisler": [
   {
    "id": "netflix",
@@ -1127,35 +1127,35 @@
      "id": "aylik",
      "ad": "Aylık",
      "seviye": 1,
-     "fiyat_tl": 229,
+     "fiyat_tl": 299,
      "periyot": "aylik",
      "ogrenci": false,
-     "onceki_fiyat_tl": null,
-     "gecerlilik": null,
+     "onceki_fiyat_tl": 229,
+     "gecerlilik": "2026-12-30",
      "kaynak": "https://mubi.com/tr/subscribe",
-     "kontrol_tarihi": "2026-11-27",
+     "kontrol_tarihi": "2026-12-30",
      "dogrulandi": true,
      "kaynak_notu": null,
      "izleme_url": "https://mubi.com/tr/subscribe",
-     "degisim_turu": null,
-     "degisim_surumu": null
+     "degisim_turu": "zam",
+     "degisim_surumu": 6
     },
     {
      "id": "yillik",
      "ad": "Yıllık",
      "seviye": 1,
-     "fiyat_tl": 1980,
+     "fiyat_tl": 2580,
      "periyot": "yillik",
      "ogrenci": false,
-     "onceki_fiyat_tl": null,
-     "gecerlilik": null,
+     "onceki_fiyat_tl": 1980,
+     "gecerlilik": "2026-12-30",
      "kaynak": "https://mubi.com/tr/subscribe",
-     "kontrol_tarihi": "2026-11-27",
+     "kontrol_tarihi": "2026-12-30",
      "dogrulandi": true,
      "kaynak_notu": null,
      "izleme_url": "https://mubi.com/tr/subscribe",
-     "degisim_turu": null,
-     "degisim_surumu": null
+     "degisim_turu": "zam",
+     "degisim_surumu": 6
     },
     {
      "id": "ogrenci",
