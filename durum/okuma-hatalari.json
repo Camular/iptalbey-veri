@@ -1,28 +1,35 @@
 {
- "kaynaklar": {},
+ "kaynaklar": {
+  "https://www.playstation.com/tr-tr/ps-plus/": {
+   "ardisik": 1,
+   "ilk_hata": "2026-12-30",
+   "son_hata": "2026-12-30",
+   "neden": "HTTP 403"
+  }
+ },
  "planlar": {
   "paket/turkcell-one-premium": {
-   "ardisik": 20,
+   "ardisik": 21,
    "ilk_hata": "2026-12-10",
-   "son_hata": "2026-12-29",
+   "son_hata": "2026-12-30",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-elite": {
-   "ardisik": 20,
+   "ardisik": 21,
    "ilk_hata": "2026-12-10",
-   "son_hata": "2026-12-29",
+   "son_hata": "2026-12-30",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-maksi": {
-   "ardisik": 12,
+   "ardisik": 13,
    "ilk_hata": "2026-12-18",
-   "son_hata": "2026-12-29",
+   "son_hata": "2026-12-30",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-ultra": {
-   "ardisik": 12,
+   "ardisik": 13,
    "ilk_hata": "2026-12-18",
-   "son_hata": "2026-12-29",
+   "son_hata": "2026-12-30",
    "neden": "Sayfada bu planın fiyatı bulunamadı."
   },
   "paket/turkcell-one-star": {
