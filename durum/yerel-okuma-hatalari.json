@@ -1,9 +1,9 @@
 {
  "kaynaklar": {
   "https://www.amazon.com.tr/gp/help/customer/display.html?nodeId=G34EUPKVMYFW8N2U": {
-   "ardisik": 1,
+   "ardisik": 2,
    "ilk_hata": "2027-01-01",
-   "son_hata": "2027-01-01",
+   "son_hata": "2027-01-02",
    "neden": "HTTP 403"
   }
  },
